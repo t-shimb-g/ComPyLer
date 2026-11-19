@@ -126,17 +126,17 @@ class TestCompiler(unittest.TestCase):
 
             output = run_interpreter(test_case, Cif.interp_Cif)
             self.assertEqual(output, test_case.golden, msg=test_case)
-    #
-    # def test_select_instructions(self):
-    #     c = compiler()
-    #     for test_case in load_test_cases('tests/var') + load_test_cases('tests/if'):
-    #         print(test_case)
-    #         for transform in [c.shrink, c.remove_complex_operands, c.explicate_control, c.select_instructions,
-    #                           c.assign_homes, c.patch_instructions, c.prelude_and_conclusion]:
-    #             test_case.ast = transform(test_case.ast)
-    #
-    #         output = run_interpreter(test_case, x86.interp_x86)
-    #         self.assertEqual(output, test_case.golden, msg=test_case)
+
+    def test_select_instructions(self):
+        c = compiler()
+        for test_case in load_test_cases('tests/var') + load_test_cases('tests/if'):
+            print(test_case)
+            for transform in [c.shrink, c.remove_complex_operands, c.explicate_control, c.select_instructions,
+                              c.assign_homes, c.patch_instructions, c.prelude_and_conclusion]:
+                test_case.ast = transform(test_case.ast)
+
+            output = run_interpreter(test_case, x86.interp_x86)
+            self.assertEqual(output, test_case.golden, msg=test_case)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

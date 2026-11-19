@@ -303,35 +303,35 @@ class Conditionals(register_allocation.RegisterAllocator):
     def select_arg(self, a: expr) -> arg:
         match a:
             case Constant(True):
-                pass
+                return Immediate(1);
             
             case Constant(False):
-                pass
+                return Immediate(0);
             
             case Reg(id):  # cause how we handle Return
-                pass
+                return a
             
             case _:
                 return super().select_arg(a)
 
     def select_op(self, op: operator) -> str:
         match op:
-            case Sub():
-                pass
-            case And():
-                pass
+            # case Sub():
+            #     return 'subq'
+            # case And():
+            #     return 'addq'
             case Eq():
-                pass
+                return 'e'
             case NotEq():
-                pass
+                return 'ne'
             case Lt():
-                pass
+                return 'l'
             case LtE():
-                pass
+                return 'le'
             case Gt():
-                pass
+                return 'g'
             case GtE():
-                pass
+                return 'ge'
             case _:
                 return super().select_op(op)
             
@@ -339,24 +339,51 @@ class Conditionals(register_allocation.RegisterAllocator):
     def select_stmt(self, s: stmt) -> list[instr]:
         match s:
             case If(Compare(left, [op], [right]), [Goto(thn)], [Goto(els)]):
-                pass
+                l = self.select_arg(left)
+                r = self.select_arg(right)
+                o = self.select_op(op)
+                return [
+                    Instr('cmpq', [r, l]),
+                    JumpIf(o, thn),
+                    Jump(els)
+                ]
+
             case Goto(label):
-                pass
+                return [ Jump(label) ]
+
             case Assign([lhs], UnaryOp(Not(), operand)): # lhs = ! operand = xorq operand, movq operand, lhs
-                pass
-            
-            case Assign([lhs], BinOp(left, Sub(), right)) if left == lhs: # sub right, lhs # lhs -= right
-                pass
+                new_lhs = self.select_arg(lhs)
+                new_operand = self.select_arg(operand)
+                return [
+                    Instr('movq', [new_operand, new_lhs]),
+                    Instr('xorq', [Immediate(1), new_lhs])
+                ]
+
+            # case Assign([lhs], BinOp(left, Sub(), right)) if left == lhs: # sub right, lhs # lhs -= right
+            #     new_lhs = self.select_arg(lhs)
+            #     r = self.select_arg(right)
+            #     return [ Instr('subq', [r, new_lhs]) ]
+
             case Assign([lhs], Compare(left, [op], [right])): # lhs = x == y, cmp x, y, movzbq al, rax
-                pass
+                new_lhs = self.select_arg(lhs)
+                l = self.select_arg(left)
+                o = self.select_op(op)
+                r = self.select_arg(right)
+                return [
+                    Instr('cmpq', [r, l]),
+                    Instr('set' + o, [ByteReg('al')]),
+                    Instr('movzbq', [ByteReg('al'), new_lhs])
+                ]
             
             case Return(value):
-                pass
+                v = self.select_arg(value)
+                return [
+                    Instr('movq', [v, Reg('rax')]),
+                    Jump('conclusion')
+                ]
             
             case _:
                 return super().select_stmt(s)
-
-
 
 
     def select_instructions(self, p: CProgram) -> X86Program:
@@ -374,7 +401,7 @@ class Conditionals(register_allocation.RegisterAllocator):
     def vars_arg(self, a: arg) -> set[location]:
         match a:
             case ByteReg(id):
-                return {Reg(byte_to_full_reg[id])}
+                return {Reg(register_allocation.byte_to_full_reg[id])}
             case _:
                 return super().vars_arg(a)
 

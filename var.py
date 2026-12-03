@@ -1,20 +1,19 @@
 import itertools
 from ast import *
-from typing import List, Tuple, Set, Dict
 import subprocess
 
 import utils
 from utils import str_ast, generate_name, label_name, neg64, align
 from x86 import *
 
-Binding = Tuple[Name, expr]
-Temporaries = List[Binding]
+Binding = tuple[Name, expr]
+Temporaries = list[Binding]
 
 class Var:
     ######################################################################
     # Remove complex operands
     ######################################################################
-    def rco_exp(self, e: expr, need_atomic: bool) -> Tuple[expr, Temporaries]:
+    def rco_exp(self, e: expr, need_atomic: bool) -> tuple[expr, Temporaries]:
         """For each expression return a pair: new expression and list
         of temporaries. Boolean parameter 'need_atomic' determines
         whether an expression should be flattened into a list of
@@ -31,6 +30,16 @@ class Var:
                     tmp = Name(generate_name('tmp'))
                     return tmp, [(tmp, e)]
                 return e, []
+
+            case Call(func, args):
+                new_func, bs1 = self.rco_exp(func, True)
+                new_args, bss2 = unzip([self.rco_exp(arg, True) for arg in args])
+                if need_atomic:
+                    tmp = Name(generate_name('tmp'))
+                    return (tmp, bs1 + sum(bss2, [])
+                            + [(tmp, Call(new_func, new_args, []))])
+                else:
+                    return Call(new_func, new_args, []), bs1 + sum(bss2, [])
             
             case UnaryOp(USub(), exp):
                 atm, temps = self.rco_exp(exp, True)
@@ -55,7 +64,7 @@ class Var:
                 raise ValueError(f'rco_exp unexpected: {str_ast(e)}')
 
 
-    def rco_stmt(self, s: stmt) -> List[stmt]:
+    def rco_stmt(self, s: stmt) -> list[stmt]:
         """For each statement, collect new atomic expressions and concatenate temporaries"""
         match s:
             case Expr(Call(Name('print'), [exp])):
@@ -118,7 +127,7 @@ class Var:
                 raise ValueError('select_op unhanded: ' + str_ast(op))
 
             
-    def select_stmt(self, s: stmt) -> List[instr]:
+    def select_stmt(self, s: stmt) -> list[instr]:
         match s:
             # print(op) -> [move to rdi, callq print_int]
             case Expr(Call(Name('print'), [operand])):
@@ -208,7 +217,7 @@ class Var:
     ######################################################################
     # Assign homes
     ######################################################################
-    def collect_locals_arg(self, a: arg) -> Set[location]:
+    def collect_locals_arg(self, a: arg) -> set[location]:
         """Return set( variable names ), otherwise empty set()"""
         match a:
             case Reg():
@@ -221,7 +230,7 @@ class Var:
                 raise TypeError(f'unknown arg: {a}')
                 
 
-    def collect_locals_instr(self, i: instr) -> Set[location]:
+    def collect_locals_instr(self, i: instr) -> set[location]:
         """For a given instruction i, collect_local_args on it's arguments"""
         match i:
             case Instr(inst, args):
@@ -232,7 +241,7 @@ class Var:
             case _:
                 raise TypeError(f'unknown instr: {i}')
 
-    def collect_locals_instrs(self, ss: List[stmt]) -> Set[location]:
+    def collect_locals_instrs(self, ss: list[stmt]) -> set[location]:
         """Collect local variables from a list of statements"""
         tmps = [self.collect_locals_instr(s) for s in ss]
         return set().union(*tmps)
@@ -241,7 +250,7 @@ class Var:
         """Return an address on the stack for local variable i"""
         return Deref('rbp', -(8 + 8*i))
 
-    def assign_homes_arg(self, a: arg, homes: Dict[Variable, arg]) -> arg:
+    def assign_homes_arg(self, a: arg, homes: dict[Variable, arg]) -> arg:
         """If a given arg is a Variable, return it's new home address
         on the stack. For all other args, simply return them."""
         match a:
@@ -255,7 +264,7 @@ class Var:
             case _:
                 raise TypeError(f'unknown arg: {a}')
 
-    def assign_homes_instr(self, i: instr, homes: Dict[Variable, arg]) -> instr:
+    def assign_homes_instr(self, i: instr, homes: dict[Variable, arg]) -> instr:
         """Assign homes for each argument in an instruction"""
         match i:
             case Instr(instr, args):
@@ -266,7 +275,7 @@ class Var:
             case _:
                 raise TypeError(f'unknown instr: {i}')
 
-    def assign_homes_instrs(self, ss: List[instr], homes: Dict[Variable, arg]) -> List[instr]:
+    def assign_homes_instrs(self, ss: list[instr], homes: dict[Variable, arg]) -> list[instr]:
         """Assign homes on the stack for each local variable within the given statements"""
         return [self.assign_homes_instr(s, homes) for s in ss]
 
@@ -296,7 +305,7 @@ class Var:
         """Test if given arg is a memory reference"""
         return isinstance(a, Deref)
     
-    def patch_instr(self, i: instr) -> List[instr]:
+    def patch_instr(self, i: instr) -> list[instr]:
         """Break up instructions containing two memory addresses into
         separate statements using rax as a temporary location. Also
         moves large constants into a register first, before including
@@ -317,7 +326,7 @@ class Var:
             case _:
                 return [i]
     
-    def patch_instrs(self, ss: List[instr]) -> List[instr]:
+    def patch_instrs(self, ss: list[instr]) -> list[instr]:
         """Patch up all instructions in list of statements"""
         patched = [self.patch_instr(i) for i in ss]
         flattened = list(itertools.chain.from_iterable(patched))

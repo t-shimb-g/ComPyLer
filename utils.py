@@ -68,8 +68,17 @@ def str_ast(ast):
             ops = list(map(str_op, ops))
             comparators = list(map(str_ast, comparators))
             return f"Compare({str_ast(left)}, [{', '.join(ops)}], [{', '.join(comparators)}])"
+        case Begin(body, result):
+            stmts = list(map(str_ast, body))
+            result = str_ast(result)
+            return f"Begin(\n    {',\n    '.join(stmts)},\n    result={result})"
         case Return(value):
             return f"Return({str_ast(value)})"
+        case Subscript(tup, Constant(index), _): # Load() or Store()
+            return f"{str_ast(tup)}[{index}]"
+        case Tuple(es, Load()):
+            es = list(map(str_ast, es))
+            return '(' + ', '.join(es) + ')'
         case _:
             return str(ast)
 
@@ -109,6 +118,12 @@ def input_int():
     # clamp to 64-bit signed int
     x = min(max_int, max(min_int, x))
     return x
+
+def bool2int(b):
+    if b:
+        return 1
+    else:
+        return 0
 
 
 # Generate unique names
@@ -161,7 +176,15 @@ class BoolType(Type):
     def __str__(self):
         return 'bool'
 
+@dataclass(eq=True)
+class TupleType(Type):
+    types: list[Type]
 
+    def __str__(self):
+        return 'tuple[' + ','.join([str(p) for p in self.types]) + ']'
+    
+
+    
 @dataclass
 class CProgram:
     body: dict[str, list[stmt]]
@@ -192,14 +215,37 @@ def make_begin(bs, e):
         return Begin([Assign([x], rhs) for (x, rhs) in bs], e)
     else:
         return e
-
-
+    
 @dataclass
 class Begin(expr):
     body: list[stmt]
     result: expr
 
     def __str__(self):
-        stmts = '\n'.join([str(s) for s in self.body])
-        end = '\n->' + str(self.result)
-        return 'Begin(\n' + stmts + end + ')'
+        stmts = ''.join([str(s) for s in self.body])
+        end = 'produce ' + str(self.result)
+        return '{\n' + stmts + end + '}'
+
+
+@dataclass
+class Allocate(expr):
+    length: int
+    type: Type
+
+    def __str__(self):
+        return f'allocate({self.length}, {self.type})'
+
+@dataclass
+class Collect(stmt):
+    size: int
+
+    def __str__(self):
+        return f'collect({self.size})'
+
+
+@dataclass
+class GlobalValue(expr):
+    name: str
+
+    def __str__(self):
+        return self.name

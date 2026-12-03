@@ -8,15 +8,18 @@ import Lint
 import Lvar
 import Lif
 import Cif
+import Ltup
 import x86
 import var
 import register_allocation
 import cond
+import tuples
 import utils
 
 compiler = var.Var
 compiler = register_allocation.RegisterAllocator
 compiler = cond.Conditionals
+compiler = tuples.Tuples
 
 
 def gather_test_names(path):
@@ -107,6 +110,15 @@ class TestCompiler(unittest.TestCase):
                 test_case.ast = transform(test_case.ast)
 
             output = run_interpreter(test_case, Lif.interp_Lif)
+            self.assertEqual(output, test_case.golden, msg=test_case)
+
+    def test_expose_allocation(self):
+        c = compiler()
+        for test_case in load_test_cases('tests/var') + load_test_cases('tests/if') + load_test_cases('tests/tuple-tests'):
+            for transform in [c.shrink, c.expose_allocation]:
+                test_case.ast = transform(test_case.ast)
+
+            output = run_interpreter(test_case, Ltup.interp_Ltup)
             self.assertEqual(output, test_case.golden, msg=test_case)
 
     def test_remove_complex_operands(self):

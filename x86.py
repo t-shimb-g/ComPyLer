@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from collections import defaultdict
 from typing import Iterable
-from utils import label_name, input_int, add64, sub64, neg64, xor64
+from utils import *
 
 class arg: ...
 class location(arg): ...
@@ -42,10 +42,18 @@ class Deref(arg):
     def __str__(self):
         return f'{self.offset}(%{self.reg})'
 
+
+@dataclass(frozen=True)
+class Global(arg):
+    name: str
+
+    def __str__(self):
+        return f"{self.name}(%rip)"
+    
 class instr: ...
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True)
 class Callq(instr):
     func: str
     num_args: int
@@ -54,7 +62,7 @@ class Callq(instr):
         return f'callq {label_name(self.func)}'
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True)
 class Instr(instr):
     instr: str
     args: tuple[arg, ...]
@@ -117,14 +125,17 @@ class X86Emulator:
         self.memory = defaultdict(lambda: None)
         self.variables = defaultdict(lambda: None)
 
-        self.store(Reg('rsp'), 1024)
-        self.store(Reg('rbp'), 1024)
+
+        self.global_variables = {}
+        
+        self.store(Reg('rsp'), 1000)
+        self.store(Reg('rbp'), 1000)
 
     
     def __str__(self):
-        s = f"X86Emulator(\n  registers = {dict(self.registers)}"
-        s += f"\n  memory    = {dict(self.memory)}"
-        s += f"\n  variables = {dict(self.variables)}\n)\n"
+        s = f"X86Emulator(\n  registers = { {k:v for k, v in self.registers.items()} }"
+        s += f"\n  memory    = { {k:v for k, v in self.memory.items()} }"
+        s += f"\n  variables = { {k:v for k, v in self.variables.items()} }\n)\n"
         return s
 
         
@@ -137,6 +148,8 @@ class X86Emulator:
                 self.memory[addr] = value
             case Variable(id):
                 self.variables[id] = value
+            case Global(name):
+                self.global_variables[name] = value
             case _:
                 raise ValueError(f"Cannot store {value} -> {a}")
 
@@ -150,6 +163,8 @@ class X86Emulator:
             case Deref(reg, offset):
                 addr = self.registers[reg] + offset
                 return self.memory[addr]
+            case Global(name):
+                return self.global_variables[name]
             case Variable(id):
                 return self.variables[id]
             case _:
@@ -168,9 +183,7 @@ class X86Emulator:
 
                     
                 self.blocks = body
-
-                entry_point = 'start' if 'start' in self.blocks else 'main'
-                self.interp_instrs(self.blocks[entry_point])
+                self.interp_instrs(self.blocks['main'])
 
 
     def interp_instrs(self, instrs: list[instr]):
@@ -205,24 +218,51 @@ class X86Emulator:
                     self.store(dest, value)
 
                 case Instr('pushq', [arg]):
-                    # decrement rsp
-                    self.store(Reg('rsp'), self.load(Reg('rsp')) - 8) 
+                    self.store(Reg('rsp'), self.load(Reg('rsp')) - 8) # decrement rsp
                     # save value to top of stack
                     value = self.load(arg)
                     self.store(Deref('rsp', 0), value)
 
                 case Instr('popq', [arg]):
-                    # increment rsp
                     value = self.load(Deref('rsp', 0))
-                    self.store(Reg('rsp'), self.load(Reg('rsp')) + 8)
+                    self.store(Reg('rsp'), self.load(Reg('rsp')) + 8) # increment rsp
                     self.store(arg, value)
 
-                case Callq('print_int', num_args):
+                case Callq('print_int', 1):
                     print(self.load(Reg('rdi')), end='')
 
                 case Callq('read_int', 0):
                     value = input_int()
                     self.store(Reg('rax'), value)
+
+                case Callq('initialize', 2):
+                    rootstack_size = self.load(Reg('rdi'))
+                    heap_size = self.load(Reg('rsi'))
+                    rootstack_begin = 2000
+                    rootstack_end = rootstack_begin + rootstack_size
+
+                    fromspace_begin = 100000
+                    fromspace_end = fromspace_begin + heap_size
+
+                    self.store(Global('rootstack_begin'), rootstack_begin)
+                    self.store(Global('rootstack_end'), rootstack_end)
+                    self.store(Global('free_ptr'), fromspace_begin)
+                    self.store(Global('fromspace_begin'), fromspace_begin)
+                    self.store(Global('fromspace_end'), fromspace_end)
+
+                case Callq('collect', 2):
+                    bytes_requested = self.load(Reg('rsi'))
+                    fromspace_begin = self.load(Global('fromspace_begin'))
+                    fromspace_end = self.load(Global('fromspace_end'))
+
+                    current_space = fromspace_end - fromspace_begin
+                    new_space = current_space
+                    # allocate more memory if not enough
+                    while new_space - current_space < bytes_requested:
+                        new_space *= 2
+
+                    new_fromspace_begin = fromspace_begin + new_space
+                    self.store(Global('fromspace_end'), new_fromspace_begin)
 
                 case Instr('cmpq', [left, right]):
                     l = self.load(left)
@@ -328,10 +368,10 @@ if __name__ == '__main__':
                  Jump('conclusion')],
         })
 
-    # p = X86Program({
-    #     'main': [Instr('pushq', [Reg('rdi')]),
-    #              Instr('retq', [])]
-    #     })
+    p = X86Program({
+        'main': [Instr('pushq', [Reg('rdi')]),
+                 Instr('retq', [])]
+        })
                        
 
     x.interp(p)
